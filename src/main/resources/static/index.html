@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pharmacovigilance Extraction Console</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; color: #0f172a; }
+        .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 1.25rem; margin-bottom: 1rem; }
+        .row { display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+        textarea, input[type="text"] { width: 100%; padding: 0.6rem; border: 1px solid #94a3b8; border-radius: 6px; box-sizing: border-box; }
+        button { background: #0f172a; color: #fff; border: 0; padding: 0.65rem 1.1rem; border-radius: 6px; cursor: pointer; }
+        button.secondary { background: #e2e8f0; color: #0f172a; }
+        .badge { display: inline-block; padding: 0.2rem 0.6rem; border-radius: 999px; font-weight: 600; font-size: 0.85rem; }
+        .SERIOUS { background: #fee2e2; color: #991b1b; }
+        .NON_SERIOUS { background: #dcfce7; color: #166534; }
+        .UNKNOWN { background: #fef3c7; color: #92400e; }
+        .err { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; padding: 0.75rem; border-radius: 8px; display: none; }
+        table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; }
+        th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+        pre { background: #0f172a; color: #e2e8f0; padding: 1rem; border-radius: 8px; overflow: auto; }
+    </style>
+</head>
+<body>
+<h1>Adverse Event Extraction Console</h1>
+<p>Test JSON narratives and PDF ICSR reports against <code>mini-adverse-events</code>.</p>
+
+<div class="row">
+    <button id="tabText" type="button">Narrative (JSON)</button>
+    <button id="tabPdf" type="button" class="secondary">PDF Upload</button>
+</div>
+
+<div class="card" id="panelText">
+    <div class="row">
+        <input id="textReportId" type="text" placeholder="reportId (e.g., ICSR-2026-001)" />
+    </div>
+    <textarea id="narrative" rows="5" placeholder="Paste clinical narrative..."></textarea>
+    <div class="row" style="margin-top: 0.75rem;">
+        <button id="submitText" type="button">Extract from Narrative</button>
+    </div>
+</div>
+
+<div class="card" id="panelPdf" style="display:none;">
+    <div class="row">
+        <input id="pdfReportId" type="text" placeholder="Optional reportId (e.g., ICSR-2026-PDF-001)" />
+        <input id="pdfFile" type="file" accept="application/pdf,.pdf" />
+    </div>
+    <button id="submitPdf" type="button">Extract from PDF</button>
+</div>
+
+<div class="err" id="errorBox"></div>
+
+<div class="card" id="resultCard" style="display:none;">
+    <div class="row" style="align-items:center; justify-content:space-between;">
+        <div><strong>Severity:</strong> <span id="severityBadge" class="badge"></span></div>
+        <button id="toggleRaw" type="button" class="secondary">Toggle Raw JSON</button>
+    </div>
+    <table><tbody id="resultTable"></tbody></table>
+    <pre id="rawJson" style="display:none;"></pre>
+</div>
+
+<script>
+    const panelText = document.getElementById('panelText');
+    const panelPdf = document.getElementById('panelPdf');
+    const errBox = document.getElementById('errorBox');
+    const resultCard = document.getElementById('resultCard');
+    const rawJson = document.getElementById('rawJson');
+
+    document.getElementById('tabText').onclick = () => { panelText.style.display = ''; panelPdf.style.display = 'none'; };
+    document.getElementById('tabPdf').onclick = () => { panelPdf.style.display = ''; panelText.style.display = 'none'; };
+    document.getElementById('toggleRaw').onclick = () => {
+      rawJson.style.display = rawJson.style.display === 'none' ? 'block' : 'none';
+    };
+
+    function showError(status, payload) {
+      resultCard.style.display = 'none';
+      errBox.style.display = 'block';
+      errBox.textContent = `HTTP ${status}: ${payload?.message || JSON.stringify(payload)}`;
+    }
+
+    function renderResult(data) {
+      errBox.style.display = 'none';
+      resultCard.style.display = 'block';
+      const sev = data.severity || 'UNKNOWN';
+      const badge = document.getElementById('severityBadge');
+      badge.textContent = sev;
+      badge.className = `badge ${sev}`;
+
+      const rows = [
+        ['Suspect Medicine', data.suspectMedicine],
+        ['Dosage / Regimen', data.dosageOrRegimen],
+        ['Reactions', Array.isArray(data.reactions) ? data.reactions.join(', ') : data.reactions],
+        ['Onset Timing', data.onsetTiming],
+        ['Outcome', data.outcome],
+        ['Missing Fields', Array.isArray(data.missingFields) ? data.missingFields.join(', ') : data.missingFields]
+      ];
+      document.getElementById('resultTable').innerHTML = rows
+        .map(([k, v]) => `<tr><th>${k}</th><td>${v ?? '—'}</td></tr>`)
+        .join('');
+      rawJson.textContent = JSON.stringify(data, null, 2);
+    }
+
+    async function sendRequest(url, options) {
+      errBox.style.display = 'none';
+      const res = await fetch(url, options);
+      const text = await res.text();
+      let body;
+      try { body = JSON.parse(text); } catch { body = { message: text }; }
+      if (!res.ok) return showError(res.status, body);
+      renderResult(body);
+    }
+
+    document.getElementById('submitText').onclick = () => sendRequest('/api/v1/adverse-events/extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        reportId: document.getElementById('textReportId').value.trim(),
+        narrative: document.getElementById('narrative').value.trim()
+      })
+    });
+
+    document.getElementById('submitPdf').onclick = () => {
+      const fileInput = document.getElementById('pdfFile');
+      if (!fileInput.files.length) return showError(400, { message: 'Please choose a PDF file first.' });
+      const fd = new FormData();
+      fd.append('file', fileInput.files[0]);
+      const rid = document.getElementById('pdfReportId').value.trim();
+      if (rid) fd.append('reportId', rid);
+      sendRequest('/api/v1/adverse-events/extract-pdf', { method: 'POST', body: fd });
+    };
+</script>
+</body>
+</html>
