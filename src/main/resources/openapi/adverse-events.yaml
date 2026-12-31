@@ -1,0 +1,86 @@
+openapi: 3.0.3
+info:
+  title: Adverse Event Extraction API
+  version: 1.0.0
+paths:
+  /api/v1/adverse-events/extract:
+    post:
+      operationId: extractAdverseEvent
+      summary: Extract structured fields from a medicine side-effect report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdverseEventRequest'
+      responses:
+        '200':
+          description: Extracted adverse event fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdverseEventExtraction'
+  /api/v1/adverse-events/extract-pdf:
+    post:
+      operationId: extractAdverseEventFromPdf
+      summary: Extract structured fields from a PDF adverse-event report
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [ file ]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                reportId:
+                  type: string
+      responses:
+        '200':
+          description: Extracted adverse event fields
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdverseEventExtraction'
+components:
+  schemas:
+    AdverseEventRequest:
+      type: object
+      required: [reportId, narrative]
+      properties:
+        reportId:
+          type: string
+          minLength: 1
+        narrative:
+          type: string
+          minLength: 1
+    Severity:
+      type: string
+      enum: [NON_SERIOUS, SERIOUS, UNKNOWN]
+    AdverseEventExtraction:
+      type: object
+      properties:
+        suspectMedicine:
+          type: string
+          nullable: true
+        dosageOrRegimen:
+          type: string
+          nullable: true
+        reactions:
+          type: array
+          items:
+            type: string
+        onsetTiming:
+          type: string
+          nullable: true
+        severity:
+          $ref: '#/components/schemas/Severity'
+        outcome:
+          type: string
+          nullable: true
+        missingFields:
+          type: array
+          items:
+            type: string
